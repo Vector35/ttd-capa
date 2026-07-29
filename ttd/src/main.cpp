@@ -460,9 +460,11 @@ int wmain(int argc, wchar_t** argv) {
                 DecodedArg& arg = g_report.process.calls[miss.call_index].params[miss.param_index];
                 bool wide = arg.kind == win32meta::ArgKind::WideString
                     || arg.kind == win32meta::ArgKind::PtrToWideString;
-                // Conservative rather than aggressive: the aggressive policy is documented
-                // as returning memory "even if it has a lower confidence of being correct",
-                // and a plausible-looking wrong path is worse than none.
+                // Conservative rather than aggressive. Aggressive is documented as
+                // returning memory "even if it has a lower confidence of being correct",
+                // and measured it recovers 3071 strings against conservative's 3063 -- 8
+                // more out of 3993 -- while adding 30s. Not a trade worth making, and it
+                // confirms the remaining ~23% are not a policy problem.
                 auto text = wide
                     ? readWideStringAt(strings.get(), arg.raw,
                         TTD::Replay::QueryMemoryPolicy::GloballyConservative, decode_opt.max_string)
