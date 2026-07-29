@@ -261,3 +261,66 @@ namespace ttdcapa {
         return static_cast<int64_t>(value);
     }
 }
+namespace ttdcapa {
+
+    // Cursor-based string reads. Same decoding rules as the IThreadView versions above;
+    // the difference is entirely in which interface does the query, and therefore which
+    // memory policy applies.
+    std::optional<std::string> readAnsiStringAt(TTD::Replay::ICursorView const* cursor, uint64_t addr,
+                                                TTD::Replay::QueryMemoryPolicy policy, size_t maxChars) {
+        if (cursor == nullptr || addr < 0x10000) {
+            return std::nullopt;
+        }
+        std::vector<char> buf(maxChars + 1);
+        auto result = cursor->QueryMemoryBuffer(
+            TTD::GuestAddress{ addr }, TTD::BufferView{ buf.data(), maxChars }, policy);
+        size_t avail = result.Memory.Size;
+        if (avail == 0) {
+            return std::nullopt;
+        }
+
+        std::string s;
+        for (size_t i = 0; i < avail; ++i) {
+            unsigned char c = static_cast<unsigned char>(buf[i]);
+            if (c == 0) {
+                break;
+            }
+            if (!(c == '\t' || c == '\r' || c == '\n' || (c >= 0x20 && c != 0x7f))) {
+                return std::nullopt;  // control bytes mean this wasn't a string after all
+            }
+            s.push_back(static_cast<char>(c));
+        }
+        if (s.empty()) {
+            return std::nullopt;
+        }
+        return convertWstringToString(std::wstring(s.begin(), s.end()));
+    }
+
+    std::optional<std::string> readWideStringAt(TTD::Replay::ICursorView const* cursor, uint64_t addr,
+                                                TTD::Replay::QueryMemoryPolicy policy, size_t maxChars) {
+        if (cursor == nullptr || addr < 0x10000) {
+            return std::nullopt;
+        }
+        std::vector<wchar_t> buf(maxChars + 1);
+        auto result = cursor->QueryMemoryBuffer(
+            TTD::GuestAddress{ addr }, TTD::BufferView{ buf.data(), maxChars * sizeof(wchar_t) }, policy);
+        size_t availChars = result.Memory.Size / sizeof(wchar_t);
+        if (availChars == 0) {
+            return std::nullopt;
+        }
+
+        size_t len = 0;
+        while (len < availChars && buf[len] != L'\0') {
+            wchar_t wc = buf[len];
+            if (wc < 0x20 && wc != L'\t' && wc != L'\r' && wc != L'\n') {
+                return std::nullopt;
+            }
+            ++len;
+        }
+        if (len == 0) {
+            return std::nullopt;
+        }
+        return convertWstringToString(std::wstring(buf.data(), len));
+    }
+
+}  // namespace ttdcapa

@@ -148,6 +148,17 @@ namespace ttdcapa {
     std::optional<std::string> readAnsiString(TTD::Replay::IThreadView const* thread, uint64_t addr, size_t maxChars = 512);
     std::optional<std::string> readWideString(TTD::Replay::IThreadView const* thread, uint64_t addr, size_t maxChars = 512);
 
+    // The same two reads, but through a cursor rather than the IThreadView a callback is
+    // handed. This matters: the SDK fixes thread-view queries to QueryMemoryPolicy::ThreadLocal,
+    // "possibly ignoring some of the memory observed by other threads, along with memory
+    // observed by the current thread in the past or future" -- which loses about 28% of the
+    // string parameters in a real trace. A cursor can be asked for a thorough lookup, and
+    // returns the whole string at the very same position.
+    std::optional<std::string> readAnsiStringAt(TTD::Replay::ICursorView const* cursor, uint64_t addr,
+                                                TTD::Replay::QueryMemoryPolicy policy, size_t maxChars = 512);
+    std::optional<std::string> readWideStringAt(TTD::Replay::ICursorView const* cursor, uint64_t addr,
+                                                TTD::Replay::QueryMemoryPolicy policy, size_t maxChars = 512);
+
     // Attempts to capture an argument as a string. If it doesn't look like a valid string, this function will return the same argument value
     ArgValue captureCallArg(TTD::Replay::IThreadView const* thread, uint64_t value);
 }

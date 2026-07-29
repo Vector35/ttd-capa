@@ -183,6 +183,9 @@ namespace ttdcapa {
             else if ((a == L"-b" || a == L"--binary") && i + 1 < argc) {
                 opt.binary_output = argv[++i];
             }
+            else if (a == L"--recover-strings") {
+                opt.recover_strings = true;
+            }
             else if (a == L"--progress") {
                 opt.report_progress = true;
             }

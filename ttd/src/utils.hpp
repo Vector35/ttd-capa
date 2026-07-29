@@ -50,6 +50,11 @@ namespace ttdcapa {
         // interrupt it when a line reading "cancel" arrives on stdin -- writing out
         // whatever was collected up to that point. Both are for a UI driving this as a
         // child process; interactive use is unaffected.
+        // Go back with a cursor after the sweep to recover string parameters the
+        // callback's thread view could not read. Recovers about 77% of them, but each
+        // cursor seek replays from a keyframe: measured at 4x the total extraction time
+        // on a 3.4M-call trace. Off by default for that reason.
+        bool recover_strings = false;
         bool report_progress = false;
         bool cancel_on_stdin = false;
         // Only affects calls with no metadata: blindly grab four extra stack slots.

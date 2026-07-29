@@ -27,6 +27,7 @@
 #include <TTD/IReplayEngineRegisters.h>
 #include <TTD/ErrorReporting.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -391,6 +392,98 @@ int wmain(int argc, wchar_t** argv) {
     }
     std::cerr << "[+] Recorded " << g_report.process.calls.size() << " API calls from "
               << events_seen << " call/return events\n";
+
+    // Second pass: recover the strings the sweep could not read.
+    //
+    // A callback's IThreadView queries memory with QueryMemoryPolicy::ThreadLocal, which
+    // the SDK documents as possibly ignoring memory observed by other threads or by this
+    // thread at another time. That loses about 28% of string parameters -- LoadLibraryExW's
+    // path came back empty or truncated on 39% of its calls -- even though reading the same
+    // address at the same position through a cursor returns the whole string. The policy is
+    // fixed for thread views (setting it on the cursor changes nothing, measured), so the
+    // only way to ask properly is to go back afterwards with a cursor.
+    //
+    // Sorted by position so the cursor walks the trace forwards rather than thrashing.
+    {
+        struct MissingString {
+            uint64_t sequence;
+            uint64_t steps;
+            size_t call_index;
+            size_t param_index;
+        };
+        std::vector<MissingString> missing;
+
+        for (size_t ci = 0; opt.recover_strings && ci < g_report.process.calls.size(); ++ci) {
+            CallRecord& call = g_report.process.calls[ci];
+            if (!call.metadata) {
+                continue;
+            }
+            for (size_t pi = 0; pi < call.params.size(); ++pi) {
+                const DecodedArg& arg = call.params[pi];
+                bool wantsString = arg.kind == win32meta::ArgKind::AnsiString
+                    || arg.kind == win32meta::ArgKind::WideString
+                    || arg.kind == win32meta::ArgKind::PtrToAnsiString
+                    || arg.kind == win32meta::ArgKind::PtrToWideString;
+                if (!wantsString || arg.has_str || arg.raw < 0x10000) {
+                    continue;
+                }
+                unsigned long long sq = 0, st = 0;
+                if (std::sscanf(call.position.c_str(), "%llX:%llX", &sq, &st) != 2) {
+                    continue;
+                }
+                missing.push_back(MissingString{ sq, st, ci, pi });
+            }
+        }
+
+        if (!missing.empty()) {
+            if (opt.report_progress) {
+                std::fprintf(stderr, "[phase] strings\n");
+                std::fflush(stderr);
+            }
+            std::cerr << "[+] Recovering " << missing.size() << " unread string parameters...\n";
+            std::sort(missing.begin(), missing.end(), [](const MissingString& a, const MissingString& b) {
+                return a.sequence != b.sequence ? a.sequence < b.sequence : a.steps < b.steps;
+            });
+
+            TTD::Replay::UniqueCursor strings{ engine->NewCursor() };
+            uint64_t recovered = 0;
+            uint64_t last_sequence = UINT64_MAX, last_steps = UINT64_MAX;
+            for (const MissingString& miss : missing) {
+                if (miss.sequence != last_sequence || miss.steps != last_steps) {
+                    strings->SetPosition(TTD::Replay::Position(
+                        static_cast<TTD::SequenceId>(miss.sequence),
+                        static_cast<TTD::Replay::StepCount>(miss.steps)));
+                    last_sequence = miss.sequence;
+                    last_steps = miss.steps;
+                }
+
+                DecodedArg& arg = g_report.process.calls[miss.call_index].params[miss.param_index];
+                bool wide = arg.kind == win32meta::ArgKind::WideString
+                    || arg.kind == win32meta::ArgKind::PtrToWideString;
+                // Conservative rather than aggressive: the aggressive policy is documented
+                // as returning memory "even if it has a lower confidence of being correct",
+                // and a plausible-looking wrong path is worse than none.
+                auto text = wide
+                    ? readWideStringAt(strings.get(), arg.raw,
+                        TTD::Replay::QueryMemoryPolicy::GloballyConservative, decode_opt.max_string)
+                    : readAnsiStringAt(strings.get(), arg.raw,
+                        TTD::Replay::QueryMemoryPolicy::GloballyConservative, decode_opt.max_string);
+                if (text && !text->empty()) {
+                    arg.str = std::move(*text);
+                    arg.has_str = true;
+                    ++recovered;
+                }
+            }
+
+            // args carries the flattened view, so it has to be rebuilt where params changed.
+            for (CallRecord& call : g_report.process.calls) {
+                if (call.metadata) {
+                    call.args = toCapaArgs(call.params);
+                }
+            }
+            std::cerr << "[+] Recovered " << recovered << " of " << missing.size() << " strings\n";
+        }
+    }
 
     if (opt.report_progress) {
         std::fprintf(stderr, "[phase] write\n");
