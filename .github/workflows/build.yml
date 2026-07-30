@@ -41,6 +41,12 @@ jobs:
       # index from beside itself -- so they are staged flat, with the reference doc as the
       # README of the folder they land in.
       - name: Stage artifacts
+        env:
+          # On a pull_request build GITHUB_SHA is the throwaway merge commit and
+          # GITHUB_REF_NAME is "<n>/merge", neither of which identifies anything you can
+          # check out. Prefer the head of the branch being built.
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item ttd/bin/x64/Release/ttdcapa-extract.exe dist/
@@ -54,7 +60,7 @@ jobs:
             "---"
             ""
             "Built by CI from [$env:GITHUB_REPOSITORY](https://github.com/$env:GITHUB_REPOSITORY)"
-            "at ``$env:GITHUB_SHA`` (``$env:GITHUB_REF_NAME``) on $(Get-Date -Format 'yyyy-MM-dd')."
+            "at ``$env:SOURCE_SHA`` (``$env:SOURCE_REF``) on $(Get-Date -Format 'yyyy-MM-dd')."
           ) | Add-Content dist/README.md
 
           Get-ChildItem dist | Select-Object Name, Length
