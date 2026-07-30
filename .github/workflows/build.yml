@@ -37,17 +37,31 @@ jobs:
           ./ttdcapa-extract.exe --dump-sig CreateFileW
           if ($LASTEXITCODE -ne 0) { throw "dump-sig failed" }
 
+      # The three files are meant to be vendored as a unit -- the executable reads the
+      # index from beside itself -- so they are staged flat, with the reference doc as the
+      # README of the folder they land in.
       - name: Stage artifacts
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item ttd/bin/x64/Release/ttdcapa-extract.exe dist/
           Copy-Item ttd/data/win32-index.bin dist/
-          Copy-Item docs/ttdcapa-extract.md dist/
+          Copy-Item docs/ttdcapa-extract.md dist/README.md
+
+          # Stamped here rather than written by hand wherever this gets vendored, so it
+          # cannot drift from the binary it describes.
+          @(
+            ""
+            "---"
+            ""
+            "Built by CI from [$env:GITHUB_REPOSITORY](https://github.com/$env:GITHUB_REPOSITORY)"
+            "at ``$env:GITHUB_SHA`` (``$env:GITHUB_REF_NAME``) on $(Get-Date -Format 'yyyy-MM-dd')."
+          ) | Add-Content dist/README.md
+
           Get-ChildItem dist | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ttdcapa-extract-x64
+          name: ttd-extract
           path: dist/
           if-no-files-found: error
 
@@ -63,4 +77,4 @@ jobs:
             - `TTDReplay.dll` and `TTDReplayCPU.dll` are Microsoft's and are not redistributed
               here. Pass `--ttd-dlls <dir>` pointing at WinDbg's `amd64\ttd` folder, or place
               copies beside the executable.
-            - `ttdcapa-extract.md` documents the command line and the `.ttdb` layout.
+            - `README.md` documents the command line and the `.ttdb` layout.
